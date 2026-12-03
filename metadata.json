@@ -1,0 +1,6 @@
+{
+  "name": "REACH CAD Fashion Edition",
+  "description": "Cross-platform fashion CAD platform uniting garment illustration, parametric pattern drafting, grading, textile repeat engineering, 3D cloth simulation, tech packs, collections, and AI design assistance.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

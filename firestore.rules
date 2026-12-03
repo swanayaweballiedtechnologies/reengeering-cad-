@@ -1,0 +1,264 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Connectivity probe document (contains no user or PII data)
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // Hardened Global Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isSuperAdmin() {
+      return isSignedIn() && (
+        request.auth.token.email == 'swanayamediaenterprisesadmins@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidUserPublic(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'organizationId', 'status', 'twoFactorEnabled', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'role', 'organizationId', 'status', 'twoFactorEnabled', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.role in ['Super Admin', 'License Manager', 'Institution Admin', 'Teacher / Instructor', 'Fashion Professional', 'Student', 'Enterprise Team Member']
+        && isValidId(data.organizationId)
+        && data.status in ['active', 'suspended', 'pending_verification']
+        && data.twoFactorEnabled is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivate(data) {
+      return data.keys().hasAll(['uid', 'email', 'emailVerified', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'emailVerified', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.emailVerified is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOrg(data) {
+      return data.keys().hasAll(['orgId', 'name', 'segment', 'ownerId', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['orgId', 'name', 'segment', 'ownerId', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.orgId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.segment in ['Education', 'Professional', 'Enterprise']
+        && isValidId(data.ownerId)
+        && data.status in ['active', 'suspended']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLicense(data) {
+      return data.keys().hasAll(['licenseId', 'organizationId', 'ownerUid', 'licenseType', 'status', 'deviceLimit', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['licenseId', 'organizationId', 'ownerUid', 'licenseType', 'status', 'deviceLimit', 'createdAt', 'updatedAt'])
+        && isValidId(data.licenseId)
+        && isValidId(data.organizationId)
+        && isValidId(data.ownerUid)
+        && data.licenseType in ['lifetime', 'subscription']
+        && data.status in ['active', 'revoked', 'expired']
+        && data.deviceLimit is int && data.deviceLimit >= 1 && data.deviceLimit <= 3
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDevice(data) {
+      return data.keys().hasAll(['deviceId', 'licenseId', 'ownerUid', 'deviceName', 'platform', 'status', 'createdAt'])
+        && data.keys().hasOnly(['deviceId', 'licenseId', 'ownerUid', 'deviceName', 'platform', 'status', 'createdAt'])
+        && isValidId(data.deviceId)
+        && isValidId(data.licenseId)
+        && isValidId(data.ownerUid)
+        && data.deviceName is string && data.deviceName.size() >= 1 && data.deviceName.size() <= 64
+        && data.platform in ['Windows 11', 'macOS', 'Linux', 'Web Atelier']
+        && data.status in ['active', 'released']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['logId', 'actorUid', 'organizationId', 'eventType', 'summary', 'createdAt'])
+        && data.keys().hasOnly(['logId', 'actorUid', 'organizationId', 'eventType', 'summary', 'createdAt'])
+        && isValidId(data.logId)
+        && isValidId(data.actorUid)
+        && isValidId(data.organizationId)
+        && data.eventType is string && data.eventType.size() >= 1 && data.eventType.size() <= 64
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 240
+        && data.createdAt is timestamp;
+    }
+
+    // Admin registry (read-only by self or Super Admin)
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isSuperAdmin());
+      allow list, create, update, delete: if false;
+    }
+
+    // Users collection (public role/org metadata only; PII split into /private)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isSuperAdmin());
+      allow list: if isSuperAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserPublic(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (incoming().role in ['Fashion Professional', 'Student'] || isSuperAdmin())
+        && incoming().status == 'active';
+
+      allow update: if isValidId(userId)
+        && isValidUserPublic(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isSuperAdmin() ||
+          (isOwner(userId)
+            && existing().status != 'suspended'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'twoFactorEnabled', 'updatedAt'])
+            && incoming().role == existing().role
+            && incoming().status == existing().status
+            && incoming().organizationId == existing().organizationId)
+        );
+
+      allow delete: if false;
+
+      match /private/{infoId} {
+        allow get: if isValidId(userId) && isValidId(infoId) && (isOwner(userId) || isSuperAdmin());
+        allow list: if false;
+        allow create: if isValidId(userId) && isValidId(infoId)
+          && isOwner(userId)
+          && isValidUserPrivate(incoming())
+          && incoming().uid == request.auth.uid
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(infoId)
+          && isValidUserPrivate(incoming())
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && (
+            isSuperAdmin() ||
+            (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'emailVerified', 'updatedAt']))
+          );
+        allow delete: if false;
+      }
+    }
+
+    // Organizations
+    match /organizations/{orgId} {
+      allow get: if isValidId(orgId) && isSignedIn() && (existing().ownerId == request.auth.uid || isSuperAdmin());
+      allow list: if isSuperAdmin() || (isSignedIn() && resource.data.ownerId == request.auth.uid);
+      allow create: if isValidId(orgId)
+        && isSignedIn()
+        && isValidOrg(incoming())
+        && incoming().orgId == orgId
+        && incoming().ownerId == request.auth.uid
+        && incoming().status == 'active'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(orgId)
+        && isValidOrg(incoming())
+        && incoming().orgId == existing().orgId
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isSuperAdmin() ||
+          (isSignedIn()
+            && existing().ownerId == request.auth.uid
+            && existing().status != 'suspended'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    // Licenses & Devices (Master Gate Relational Sync)
+    match /licenses/{licenseId} {
+      allow get: if isValidId(licenseId) && isSignedIn() && (existing().ownerUid == request.auth.uid || isSuperAdmin());
+      allow list: if isSuperAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isValidId(licenseId)
+        && isSuperAdmin()
+        && isValidLicense(incoming())
+        && incoming().licenseId == licenseId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(licenseId)
+        && isSuperAdmin()
+        && isValidLicense(incoming())
+        && incoming().licenseId == existing().licenseId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+
+      match /devices/{deviceId} {
+        allow get: if isValidId(licenseId) && isValidId(deviceId)
+          && isSignedIn()
+          && (
+            isSuperAdmin() ||
+            get(/databases/$(database)/documents/licenses/$(licenseId)).data.ownerUid == request.auth.uid
+          );
+        allow list: if isSuperAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+        allow create: if isValidId(licenseId) && isValidId(deviceId)
+          && isSignedIn()
+          && isValidDevice(incoming())
+          && incoming().deviceId == deviceId
+          && incoming().licenseId == licenseId
+          && incoming().ownerUid == request.auth.uid
+          && incoming().status == 'active'
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/licenses/$(licenseId))
+          && get(/databases/$(database)/documents/licenses/$(licenseId)).data.ownerUid == request.auth.uid
+          && get(/databases/$(database)/documents/licenses/$(licenseId)).data.status == 'active';
+        allow update: if isValidId(licenseId) && isValidId(deviceId)
+          && isValidDevice(incoming())
+          && incoming().deviceId == existing().deviceId
+          && incoming().licenseId == existing().licenseId
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && (
+            isSuperAdmin() ||
+            (isSignedIn()
+              && existing().ownerUid == request.auth.uid
+              && existing().status != 'released'
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'deviceName']))
+          );
+        allow delete: if false;
+      }
+    }
+
+    // Append-only Audit Logs
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && isSuperAdmin();
+      allow list: if isSuperAdmin() || (isSignedIn() && resource.data.actorUid == request.auth.uid);
+      allow create: if isValidId(logId)
+        && isSignedIn()
+        && isValidAuditLog(incoming())
+        && incoming().logId == logId
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}

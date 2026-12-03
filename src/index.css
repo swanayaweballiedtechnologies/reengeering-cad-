@@ -1,0 +1,168 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-editorial: 'Cormorant Garamond', Georgia, serif;
+    --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+    --gv-bg: #080A10;
+    --gv-surface: #171C28;
+    --gv-border: rgba(255, 255, 255, 0.125);
+    --gv-gold: #C8A96B;
+    --gv-blue: #8C9EFF;
+    --gv-text: #F5F5F7;
+    --gv-muted: #A5A9B5;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    background-color: #080A10;
+    color: #F5F5F7;
+  }
+
+  html:not(.dark) body {
+    background-color: #F4F5F7;
+    color: #111827;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+
+  .font-editorial {
+    font-family: var(--font-editorial);
+  }
+
+  .font-mono, .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Glass Vector UI Surface System */
+.glass-surface {
+  background: rgba(23, 28, 40, 0.72);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.125);
+}
+
+.glass-surface-elevated {
+  background: linear-gradient(
+    145deg,
+    rgba(23, 28, 40, 0.84) 0%,
+    rgba(13, 17, 26, 0.78) 100%
+  );
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.glass-card-hover {
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.glass-card-hover:hover {
+  transform: translateY(-2px);
+  border-color: rgba(140, 158, 255, 0.45);
+}
+
+.glass-gold-card {
+  background: linear-gradient(
+    155deg,
+    rgba(200, 169, 107, 0.11) 0%,
+    rgba(23, 28, 40, 0.86) 45%,
+    rgba(13, 17, 26, 0.92) 100%
+  );
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(200, 169, 107, 0.42);
+}
+
+/* Technical Vector Canvas Grids */
+.cad-grid-bg {
+  background-image:
+    linear-gradient(to right, rgba(148, 163, 184, 0.14) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.14) 1px, transparent 1px),
+    linear-gradient(to right, rgba(100, 116, 139, 0.22) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(100, 116, 139, 0.22) 1px, transparent 1px);
+  background-size: 20px 20px, 20px 20px, 100px 100px, 100px 100px;
+}
+
+.dark .cad-grid-bg {
+  background-color: #090C14;
+  background-image:
+    linear-gradient(to right, rgba(140, 158, 255, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(140, 158, 255, 0.055) 1px, transparent 1px),
+    linear-gradient(to right, rgba(200, 169, 107, 0.085) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(200, 169, 107, 0.085) 1px, transparent 1px);
+  background-size: 20px 20px, 20px 20px, 100px 100px, 100px 100px;
+}
+
+.glass-vector-grid {
+  background-image:
+    linear-gradient(to right, rgba(140, 158, 255, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(140, 158, 255, 0.06) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+
+/* Animated Vector Stroke Path */
+@keyframes vectorStrokeTrace {
+  0% {
+    stroke-dashoffset: 420;
+    opacity: 0.45;
+  }
+  50% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: -420;
+    opacity: 0.45;
+  }
+}
+
+.animate-vector-trace {
+  stroke-dasharray: 420;
+  animation: vectorStrokeTrace 9s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-vector-trace {
+    animation: none;
+    stroke-dasharray: none;
+  }
+  .glass-card-hover:hover {
+    transform: none;
+  }
+}
+
+/* Custom subtle scrollbars for dense CAD inspectors */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(165, 169, 181, 0.26);
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(200, 169, 107, 0.5);
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  .print-only {
+    display: block !important;
+  }
+}
