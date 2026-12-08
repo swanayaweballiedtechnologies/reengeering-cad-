@@ -3,16 +3,24 @@ import {
   ArrowRight,
   Box,
   Cpu,
+  Download,
   FileSpreadsheet,
+  HardDrive,
+  Laptop,
   Layers,
   Lock,
+  Monitor,
   PenTool,
+  QrCode,
   Ruler,
   Scissors,
   ShieldCheck,
+  Smartphone,
   Sparkles,
+  Terminal,
 } from 'lucide-react';
 import { AuthUserProfile, LicenseSummary } from '../../types/auth';
+import { DownloadCenterModal } from '../download/DownloadCenterModal';
 
 interface LandingPageProps {
   currentUser: AuthUserProfile | null;
@@ -23,6 +31,8 @@ interface LandingPageProps {
     preferredProfileKey?: string;
   }) => void;
   onReturnToStudio: () => void;
+  onOpenMobileCompanion?: () => void;
+  onOpenDownloadCenter?: () => void;
 }
 
 interface CategoryBlueprint {
@@ -223,8 +233,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   licenseSummary,
   onEnterAuth,
   onReturnToStudio,
+  onOpenMobileCompanion,
+  onOpenDownloadCenter,
 }) => {
   const [activeCategoryKey, setActiveCategoryKey] = useState<string>('women');
+  const [downloadModalOpen, setDownloadModalOpen] = useState(false);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
   const [patternImgFailed, setPatternImgFailed] = useState(false);
   const [simImgFailed, setSimImgFailed] = useState(false);
@@ -260,19 +273,27 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
       {/* Zone 1 / 2 / 3 Top Bar Contract */}
       <header className="sticky top-0 z-40 border-b border-white/12 bg-[#080A10]/80 backdrop-blur-xl">
-        <div className="max-w-[1320px] mx-auto px-6 h-16 flex items-center justify-between gap-8">
+        <div className="max-w-[1320px] mx-auto px-6 h-16 flex items-center justify-between gap-6">
           {/* Zone 1: Single text element wordmark */}
-          <a
-            href="#top"
-            className="text-lg font-bold tracking-[0.04em] text-[#F5F5F7] whitespace-nowrap shrink-0 font-display"
-          >
-            REACH CAD
-          </a>
+          <div className="flex items-center gap-3">
+            <a
+              href="#top"
+              className="text-lg font-bold tracking-[0.06em] text-[#F5F5F7] whitespace-nowrap shrink-0 font-display flex items-center gap-2"
+            >
+              <span className="w-7 h-7 rounded-lg bg-gradient-to-br from-[#C8A96B] to-[#8C9EFF] flex items-center justify-center text-black font-black text-sm">
+                S
+              </span>
+              <span>SWANSTICHORA</span>
+            </a>
+            <span className="hidden xl:inline text-[11px] text-[#A5A9B5] font-mono border-l border-white/10 pl-3">
+              Design. Draft. Stitch. Create.
+            </span>
+          </div>
 
           {/* Zone 2: 5 concise single-line nav links */}
           <nav
             aria-label="Primary navigation"
-            className="hidden md:flex items-center gap-7 text-sm font-medium text-[#A5A9B5]"
+            className="hidden md:flex items-center gap-6 text-sm font-medium text-[#A5A9B5]"
           >
             <a
               href="#platform"
@@ -292,22 +313,46 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             >
               3D &amp; AI
             </a>
+            <button
+              onClick={() => {
+                if (onOpenDownloadCenter) onOpenDownloadCenter();
+                else setDownloadModalOpen(true);
+              }}
+              className="hover:text-[#F5F5F7] transition-colors whitespace-nowrap shrink-0 py-1 border-b border-transparent hover:border-[#C8A96B] flex items-center gap-1.5"
+            >
+              <Download className="w-3.5 h-3.5 text-[#C8A96B]" />
+              <span>Downloads</span>
+            </button>
+            {onOpenMobileCompanion && (
+              <button
+                onClick={onOpenMobileCompanion}
+                className="hover:text-[#F5F5F7] transition-colors whitespace-nowrap shrink-0 py-1 border-b border-transparent hover:border-[#8C9EFF] flex items-center gap-1.5 text-[#8C9EFF]"
+              >
+                <Smartphone className="w-3.5 h-3.5" />
+                <span>Mobile App</span>
+              </button>
+            )}
             <a
               href="#licensing"
               className="hover:text-[#F5F5F7] transition-colors whitespace-nowrap shrink-0 py-1 border-b border-transparent hover:border-[#C8A96B]"
             >
               Licensing
             </a>
-            <a
-              href="#about"
-              className="hover:text-[#F5F5F7] transition-colors whitespace-nowrap shrink-0 py-1 border-b border-transparent hover:border-[#C8A96B]"
-            >
-              About
-            </a>
           </nav>
 
-          {/* Zone 3: Single Primary Action */}
-          <div className="flex items-center gap-3 shrink-0">
+          {/* Zone 3: Actions */}
+          <div className="flex items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                if (onOpenDownloadCenter) onOpenDownloadCenter();
+                else setDownloadModalOpen(true);
+              }}
+              className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md border border-white/15 bg-white/5 hover:bg-white/10 text-white transition-colors"
+            >
+              <Laptop className="w-3.5 h-3.5 text-[#C8A96B]" />
+              <span>Get Desktop</span>
+            </button>
             {currentUser ? (
               <button
                 type="button"
@@ -336,7 +381,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             {/* Hero Editorial Copy */}
             <div className="lg:col-span-6 flex flex-col justify-center">
               <div className="flex items-center gap-2 text-xs tracking-wide text-[#C8A96B] mb-4">
-                <span>REACH CAD Fashion Edition</span>
+                <span className="font-bold">SWANSTICHORA</span>
                 <span aria-hidden="true">·</span>
                 <span className="text-[#A5A9B5]">A Swanaya Media Enterprises Product</span>
               </div>
@@ -345,8 +390,32 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 className="font-editorial font-semibold tracking-tight text-[#F5F5F7] leading-[1.06] max-w-2xl"
                 style={{ fontSize: 'clamp(2.5rem, 4.4vw, 4.1rem)', textWrap: 'balance' }}
               >
-                Architectural garment engineering from blank canvas to production.
+                Design. Draft. Stitch. Create.
               </h1>
+              <p className="mt-4 text-sm sm:text-base text-white/70 max-w-xl leading-relaxed">
+                The next-generation modular fashion engineering ecosystem. Universal 2D pattern drafting, millimeter grading, 3D simulation, multi-provider AI assistant, and cross-platform desktop suite for Windows, macOS and Linux.
+              </p>
+              <div className="mt-6 flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onOpenDownloadCenter) onOpenDownloadCenter();
+                    else setDownloadModalOpen(true);
+                  }}
+                  className="px-5 py-2.5 rounded-lg bg-gradient-to-r from-[#C8A96B] to-[#b3955b] text-black text-xs font-bold hover:opacity-95 transition-all flex items-center gap-2 shadow-lg shadow-[#C8A96B]/20"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>Download Desktop Suite (v2.4.0)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleLaunchStudio()}
+                  className="px-5 py-2.5 rounded-lg border border-white/20 bg-white/5 hover:bg-white/10 text-white text-xs font-semibold transition-all flex items-center gap-2"
+                >
+                  <span>Launch Web Atelier</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
 
               <p className="mt-5 text-[15px] sm:text-base leading-relaxed text-[#A5A9B5] max-w-xl">
                 Draft original silhouettes from scratch across men&apos;s, women&apos;s,
@@ -1124,32 +1193,42 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       <footer className="relative z-10 border-t border-white/10 bg-[#080A10]">
         <div className="max-w-[1320px] mx-auto px-6 py-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-[#A5A9B5]">
           <div>
-            <span className="font-semibold text-[#F5F5F7]">REACH CAD Fashion Edition</span>{' '}
-            <span aria-hidden="true">·</span> Swanaya Media Enterprises
+            <span className="font-semibold text-[#F5F5F7]">SWANSTICHORA</span>{' '}
+            <span aria-hidden="true">·</span> A Swanaya Media Enterprises Product
+            <span className="block text-[11px] text-white/40 mt-0.5">Design. Draft. Stitch. Create.</span>
           </div>
           <div className="flex flex-wrap items-center gap-6">
-            <a href="#platform" className="hover:text-[#F5F5F7] transition-colors">
-              Universal CAD
-            </a>
+            <button
+              onClick={() => {
+                if (onOpenDownloadCenter) onOpenDownloadCenter();
+                else setDownloadModalOpen(true);
+              }}
+              className="text-[#C8A96B] hover:underline font-medium flex items-center gap-1"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Download Desktop (.msi / .dmg / .AppImage)</span>
+            </button>
             <a href="#engineering" className="hover:text-[#F5F5F7] transition-colors">
-              Pattern Engineering
+              Pattern CAD
             </a>
             <a href="#ai-studio" className="hover:text-[#F5F5F7] transition-colors">
               3D &amp; AI
             </a>
-            <a href="#licensing" className="hover:text-[#F5F5F7] transition-colors">
-              Licensing
-            </a>
             <button
               type="button"
               onClick={() => (currentUser ? onReturnToStudio() : onEnterAuth({ initialTab: 'signin' }))}
-              className="text-[#C8A96B] hover:underline font-medium"
+              className="text-white hover:underline font-medium"
             >
               {currentUser ? 'Workspace' : 'Studio Login'}
             </button>
           </div>
         </div>
       </footer>
+
+      <DownloadCenterModal
+        isOpen={downloadModalOpen}
+        onClose={() => setDownloadModalOpen(false)}
+      />
     </div>
   );
 };

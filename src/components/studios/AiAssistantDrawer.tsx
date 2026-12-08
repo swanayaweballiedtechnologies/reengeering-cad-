@@ -2,10 +2,15 @@ import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
   Check,
+  Cpu,
+  Globe,
   Layers,
   Palette,
+  RefreshCw,
   Scissors,
   Send,
+  Settings2,
+  Sliders,
   Sparkles,
   X,
 } from 'lucide-react';
@@ -19,6 +24,19 @@ import {
   ReachCadProject,
   RepeatType,
 } from '../../types/cad';
+
+export interface AiProviderInfo {
+  id: string;
+  name: string;
+  description: string;
+  status: string;
+  models: string[];
+  activeModel: string;
+  supportsVision: boolean;
+  supportsThinking: boolean;
+  customEndpoint?: string;
+  isSwanayaDomainTrained: boolean;
+}
 
 interface AiAssistantDrawerProps {
   open: boolean;
@@ -80,6 +98,61 @@ export const AiAssistantDrawer: React.FC<AiAssistantDrawerProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<Record<string, unknown> | null>(null);
   const [appliedMsg, setAppliedMsg] = useState<string | null>(null);
+  const [providers, setProviders] = useState<AiProviderInfo[]>([]);
+  const [activeProvider, setActiveProvider] = useState<AiProviderInfo | null>(null);
+  const [showSettings, setShowSettings] = useState(false);
+  const [selectedModel, setSelectedModel] = useState<string>('gemini-2.5-flash');
+  const [customEndpoint, setCustomEndpoint] = useState<string>('http://localhost:11434/v1');
+  const [temperature, setTemperature] = useState<number>(0.3);
+
+  useEffect(() => {
+    fetch('/api/v1/ai/providers')
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.providers) {
+          setProviders(data.providers);
+          if (data.active) {
+            setActiveProvider(data.active);
+            setSelectedModel(data.active.activeModel || data.active.models[0]);
+            if (data.active.customEndpoint) {
+              setCustomEndpoint(data.active.customEndpoint);
+            }
+          }
+        }
+      })
+      .catch((err) => console.warn('Failed to load AI providers:', err));
+  }, []);
+
+  const handleSelectProvider = async (providerId: string, model?: string) => {
+    try {
+      const res = await fetch('/api/v1/ai/providers/select', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ providerId, model: model || selectedModel }),
+      });
+      const data = await res.json();
+      if (data.active) {
+        setActiveProvider(data.active);
+        setSelectedModel(data.active.activeModel);
+      }
+    } catch (err) {
+      console.warn('Failed to switch AI provider:', err);
+    }
+  };
+
+  const handleUpdateEndpoint = async () => {
+    if (!activeProvider) return;
+    try {
+      await fetch('/api/v1/ai/providers/endpoint', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ providerId: activeProvider.id, endpoint: customEndpoint }),
+      });
+      setAppliedMsg(`Updated endpoint for ${activeProvider.name}`);
+    } catch (err) {
+      console.warn('Failed to update endpoint:', err);
+    }
+  };
 
   useEffect(() => {
     if (initialPrompt && initialPrompt.trim()) {
@@ -96,9 +169,12 @@ export const AiAssistantDrawer: React.FC<AiAssistantDrawerProps> = ({
     setAppliedMsg(null);
     try {
       let endpoint = '/api/v1/ai/generate-garment';
-      let body: unknown = {
+      let body: Record<string, unknown> = {
         prompt,
         categoryHint: project.techPack.category,
+        providerId: activeProvider?.id,
+        model: selectedModel,
+        temperature,
       };
 
       if (moduleId === 'concept') {
@@ -304,23 +380,142 @@ export const AiAssistantDrawer: React.FC<AiAssistantDrawerProps> = ({
     <div className="fixed inset-y-0 right-0 z-50 w-full max-w-md bg-white dark:bg-[#171C28]/95 dark:backdrop-blur-xl border-l border-slate-200 dark:border-white/15 shadow-2xl flex flex-col">
       <div className="px-4 py-3.5 border-b border-slate-200 dark:border-white/12 flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <Sparkles className="w-4 h-4 text-blue-600 dark:text-[#C8A96B]" />
+          <Sparkles className="w-4 h-4 text-[#C8A96B]" />
           <div>
             <h2 className="text-sm font-semibold text-slate-900 dark:text-[#F5F5F7]">
-              REACH AI Universal Design Engine
+              SWANSTICHORA AI Fashion Assistant
             </h2>
-            <p className="text-[11px] text-slate-500 dark:text-[#A5A9B5]">
-              Generates editable CAD vectors, patterns, fabrics &amp; tech packs
-            </p>
+            <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-[#A5A9B5]">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+              <span className="font-mono text-emerald-400">
+                {activeProvider?.name.split(' ')[0] || 'Gemini'} ({selectedModel})
+              </span>
+            </div>
           </div>
         </div>
-        <button
-          onClick={onClose}
-          className="p-1.5 rounded-md text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
-        >
-          <X className="w-4 h-4" />
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            onClick={() => setShowSettings(!showSettings)}
+            className={`p-1.5 rounded-md text-xs flex items-center gap-1 transition-colors ${
+              showSettings
+                ? 'bg-[#C8A96B]/20 text-[#C8A96B] border border-[#C8A96B]/40'
+                : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+            title="Configure AI Provider & Model"
+          >
+            <Settings2 className="w-4 h-4" />
+          </button>
+          <button
+            onClick={onClose}
+            className="p-1.5 rounded-md text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
       </div>
+
+      {/* Collapsible Provider Configuration Panel */}
+      {showSettings && (
+        <div className="p-3.5 bg-black/40 border-b border-white/10 space-y-3 text-xs">
+          <div className="flex items-center justify-between">
+            <span className="font-semibold text-white flex items-center gap-1.5">
+              <Cpu className="w-3.5 h-3.5 text-[#C8A96B]" />
+              Select AI Engine &amp; Provider
+            </span>
+            <span className="text-[10px] text-white/50">Zero Client API Key Leak</span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-1.5">
+            {providers.map((p) => {
+              const isSelected = activeProvider?.id === p.id;
+              return (
+                <button
+                  key={p.id}
+                  onClick={() => handleSelectProvider(p.id, p.activeModel || p.models[0])}
+                  className={`p-2 rounded-lg border text-left transition-all ${
+                    isSelected
+                      ? 'bg-[#C8A96B]/15 border-[#C8A96B] text-white shadow-sm'
+                      : 'bg-white/[0.02] border-white/10 text-white/60 hover:text-white hover:bg-white/[0.05]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-[11px] truncate">{p.name.split('(')[0]}</span>
+                    {p.isSwanayaDomainTrained && (
+                      <span className="text-[9px] px-1 py-0.2 rounded bg-amber-500/20 text-[#C8A96B] border border-amber-500/30">
+                        Domain
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[10px] text-white/40 truncate mt-0.5">{p.activeModel}</div>
+                </button>
+              );
+            })}
+          </div>
+
+          {activeProvider && (
+            <div className="space-y-2 pt-1 border-t border-white/5">
+              <div className="flex items-center justify-between">
+                <label className="text-[11px] text-white/70">Model Variant:</label>
+                <select
+                  value={selectedModel}
+                  onChange={(e) => {
+                    setSelectedModel(e.target.value);
+                    handleSelectProvider(activeProvider.id, e.target.value);
+                  }}
+                  className="bg-black/60 border border-white/15 text-white rounded px-2 py-1 text-[11px]"
+                >
+                  {activeProvider.models.map((m) => (
+                    <option key={m} value={m} className="bg-[#171C28]">
+                      {m}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {activeProvider.id === 'openai_compatible' && (
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[11px] text-white/70">
+                    <span className="flex items-center gap-1">
+                      <Globe className="w-3 h-3 text-[#8C9EFF]" /> Endpoint / Local Ollama URL:
+                    </span>
+                    <button
+                      onClick={handleUpdateEndpoint}
+                      className="text-[10px] text-[#C8A96B] hover:underline"
+                    >
+                      Save Endpoint
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    value={customEndpoint}
+                    onChange={(e) => setCustomEndpoint(e.target.value)}
+                    placeholder="http://localhost:11434/v1"
+                    className="w-full bg-black/60 border border-white/15 text-white rounded px-2 py-1 text-[11px] font-mono"
+                  />
+                </div>
+              )}
+
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="text-white/70 flex items-center gap-1">
+                  <Sliders className="w-3 h-3" /> Temperature:
+                </span>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="range"
+                    min="0.1"
+                    max="1.0"
+                    step="0.05"
+                    value={temperature}
+                    onChange={(e) => setTemperature(parseFloat(e.target.value))}
+                    className="w-24 accent-[#C8A96B]"
+                  />
+                  <span className="font-mono text-white/80 w-6 text-right">{temperature}</span>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* AI Module Tabs */}
       <div className="p-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap gap-1">

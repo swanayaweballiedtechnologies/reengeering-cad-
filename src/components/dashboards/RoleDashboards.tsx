@@ -25,6 +25,8 @@ import {
   ReachModaRole,
 } from '../../types/auth';
 import { AdminLicensingStudio } from '../studios/AdminLicensingStudio';
+import { DatabaseInfrastructureManager } from '../admin/DatabaseInfrastructureManager';
+import { SwanovaAdminConsole } from '../admin/SwanovaAdminConsole';
 
 interface AssignmentItem {
   id: string;
@@ -234,12 +236,12 @@ export const RoleDashboards: React.FC<RoleDashboardsProps> = ({
               {user.role} · {user.organizationName}
             </div>
             <h1 className="text-lg font-semibold text-slate-900 dark:text-white mt-0.5">
-              {user.role === 'Super Admin' && 'Swanaya Administration Dashboard'}
+              {user.role === 'Super Admin' && 'SWANOVA Administration Dashboard'}
               {user.role === 'Institution Admin' && 'Institution Administration Dashboard'}
               {user.role === 'Teacher / Instructor' && 'Teaching & Pattern Lab Dashboard'}
               {user.role === 'Student' && 'Fashion CAD Learning Dashboard'}
               {user.role === 'Enterprise Team Member' && 'Enterprise Production Workspace'}
-              {user.role === 'Fashion Professional' && 'REACH MODA Design Workspace Overview'}
+              {user.role === 'Fashion Professional' && 'SWANOVA Design Workspace Overview'}
             </h1>
             <p className="text-xs text-slate-500 mt-0.5">
               {license
@@ -681,6 +683,23 @@ export const RoleDashboards: React.FC<RoleDashboardsProps> = ({
                 </button>
               </div>
             </div>
+          </div>
+        )}
+
+        {/* Database & Multi-Cloud Infrastructure Manager for Admins */}
+        {(user.role === 'Super Admin' ||
+          user.role === 'Institution Admin' ||
+          user.role === 'Enterprise Team Member') && !offlineMode && (
+          <div className="pt-2">
+            <DatabaseInfrastructureManager />
+          </div>
+        )}
+
+        {/* SWANOVA Website CMS, Pricing, Releases & Enquiry CRM */}
+        {(user.role === 'Super Admin' ||
+          user.role === 'Institution Admin') && !offlineMode && (
+          <div className="pt-2">
+            <SwanovaAdminConsole authFetch={authFetch} userRole={user.role} />
           </div>
         )}
       </div>

@@ -8,6 +8,15 @@
     --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 
+    --swanova-red: #E53945;
+    --swanova-red-hover: #CC2B36;
+    --swanova-blue: #8CCFF5;
+    --swanova-green: #63C98B;
+    --swanova-bg: #FFFFFF;
+    --swanova-surface: #F5F8FA;
+    --swanova-ink: #20242B;
+    --swanova-muted: #5A6270;
+
     --gv-bg: #080A10;
     --gv-surface: #171C28;
     --gv-border: rgba(255, 255, 255, 0.125);
@@ -17,16 +26,20 @@
     --gv-muted: #A5A9B5;
   }
 
+  html {
+    scroll-behavior: smooth;
+  }
+
   body {
     font-family: var(--font-sans);
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
-    background-color: #080A10;
-    color: #F5F5F7;
+    background-color: #FFFFFF;
+    color: #20242B;
   }
 
-  html:not(.dark) body {
-    background-color: #F4F5F7;
-    color: #111827;
+  html.dark body {
+    background-color: #080A10;
+    color: #F5F5F7;
   }
 
   h1, h2, h3, h4, .font-display {
@@ -42,7 +55,35 @@
   }
 }
 
-/* Glass Vector UI Surface System */
+/* SWANOVA Overhead Studio Ambient Lighting & Glass Surfaces */
+.swanova-hero-stage {
+  background:
+    radial-gradient(62% 48% at 68% 6%, rgba(99, 201, 139, 0.22) 0%, rgba(99, 201, 139, 0.06) 46%, transparent 74%),
+    radial-gradient(50% 44% at 86% 68%, rgba(140, 207, 245, 0.24) 0%, rgba(140, 207, 245, 0.05) 55%, transparent 78%),
+    linear-gradient(180deg, #FFFFFF 0%, #F5F8FA 100%);
+}
+
+.swanova-glass-light {
+  background: rgba(255, 255, 255, 0.84);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(32, 36, 43, 0.09);
+  box-shadow: 0 18px 42px -22px rgba(32, 36, 43, 0.16);
+}
+
+.swanova-card-lift {
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.swanova-card-lift:hover {
+  transform: translateY(-2px);
+  border-color: rgba(140, 207, 245, 0.85);
+  box-shadow: 0 20px 38px -24px rgba(32, 36, 43, 0.18);
+}
+
+/* Glass Vector UI Surface System (Workspace Dark Mode Support) */
 .glass-surface {
   background: rgba(23, 28, 40, 0.72);
   backdrop-filter: blur(18px);
@@ -106,9 +147,9 @@
 
 .glass-vector-grid {
   background-image:
-    linear-gradient(to right, rgba(140, 158, 255, 0.06) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(140, 158, 255, 0.06) 1px, transparent 1px);
-  background-size: 48px 48px;
+    linear-gradient(to right, rgba(140, 207, 245, 0.16) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(140, 207, 245, 0.16) 1px, transparent 1px);
+  background-size: 40px 40px;
 }
 
 /* Animated Vector Stroke Path */
@@ -133,16 +174,20 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
   .animate-vector-trace {
     animation: none;
     stroke-dasharray: none;
   }
-  .glass-card-hover:hover {
+  .glass-card-hover:hover,
+  .swanova-card-lift:hover {
     transform: none;
   }
 }
 
-/* Custom subtle scrollbars for dense CAD inspectors */
+/* Custom subtle scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -151,11 +196,11 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(165, 169, 181, 0.26);
+  background: rgba(90, 98, 112, 0.28);
   border-radius: 3px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(200, 169, 107, 0.5);
+  background: rgba(229, 57, 69, 0.5);
 }
 
 @media print {

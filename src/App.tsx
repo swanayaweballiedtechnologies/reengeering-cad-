@@ -1,14 +1,16 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Download,
   FilePlus2,
   FolderOpen,
+  Laptop,
   Lock,
   Moon,
   Plus,
   Redo2,
   RotateCcw,
   ShieldCheck,
+  Smartphone,
   Sparkles,
   Sun,
   Undo2,
@@ -46,7 +48,19 @@ import { AiAssistantDrawer } from './components/studios/AiAssistantDrawer';
 import { AuthPortal } from './components/auth/AuthPortal';
 import { AccountSecurityModal } from './components/auth/AccountSecurityModal';
 import { RoleDashboards } from './components/dashboards/RoleDashboards';
-import { LandingPage } from './components/landing/LandingPage';
+import { SwanovaWebsite } from './components/website/SwanovaWebsite';
+import { DownloadCenterModal } from './components/download/DownloadCenterModal';
+import { MobileCompanionView } from './components/mobile/MobileCompanionView';
+import { SandboxBranch, SandboxMergeSelection } from './types/sandbox';
+import {
+  applySelectiveMerge,
+  computeSandboxDiff,
+  createSandboxBranch,
+  loadSandboxBranches,
+  saveSandboxBranches,
+} from './engine/sandboxEngine';
+import { SandboxToolbar } from './components/studios/SandboxToolbar';
+import { SandboxMergeModal } from './components/studios/SandboxMergeModal';
 
 const AUTOSAVE_KEY = 'reach_cad_autosave_v1';
 const OFFLINE_BUNDLE_CACHE_KEY = 'reach_moda_offline_session_v1';
@@ -117,9 +131,49 @@ export default function App() {
   const [newProfileKey, setNewProfileKey] = useState(BODY_MEASUREMENT_PROFILES[0].key);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  // Sandbox Mode isolated branches & selective merge state
+  const [sandboxBranches, setSandboxBranches] = useState<SandboxBranch[]>(() =>
+    loadSandboxBranches(project.id),
+  );
+  const [activeSandboxId, setActiveSandboxId] = useState<string | null>(null);
+  const [sandboxMergeModalOpen, setSandboxMergeModalOpen] = useState(false);
+  const [sandboxNotice, setSandboxNotice] = useState<string | null>(null);
+  const [downloadModalOpen, setDownloadModalOpen] = useState(false);
+  const [mobileCompanionOpen, setMobileCompanionOpen] = useState(false);
+  const prevProjectIdRef = useRef(project.id);
+
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', darkMode || !currentUser);
-  }, [darkMode, currentUser]);
+    if (prevProjectIdRef.current !== project.id) {
+      prevProjectIdRef.current = project.id;
+      setSandboxBranches(loadSandboxBranches(project.id));
+      setActiveSandboxId(null);
+      setSandboxMergeModalOpen(false);
+    }
+  }, [project.id]);
+
+  useEffect(() => {
+    saveSandboxBranches(project.id, sandboxBranches);
+  }, [project.id, sandboxBranches]);
+
+  const activeSandbox = useMemo(
+    () => sandboxBranches.find((b) => b.id === activeSandboxId) ?? null,
+    [sandboxBranches, activeSandboxId],
+  );
+
+  const activeSandboxDiff = useMemo(
+    () => (activeSandbox ? computeSandboxDiff(project, activeSandbox) : null),
+    [project, activeSandbox],
+  );
+
+  const isSandboxStudio =
+    activeStudio === 'garment' || activeStudio === 'pattern' || activeStudio === '3d';
+  const isEditingSandbox = Boolean(activeSandbox && isSandboxStudio);
+  const effectiveProject = isEditingSandbox && activeSandbox ? activeSandbox.workingProject : project;
+
+  useEffect(() => {
+    const useDark = Boolean(currentUser) && !showPublicOverview && !mobileCompanionOpen && darkMode;
+    document.documentElement.classList.toggle('dark', useDark);
+  }, [darkMode, currentUser, showPublicOverview, mobileCompanionOpen]);
 
   // Offline-first local autosave & crash recovery
   useEffect(() => {
@@ -251,6 +305,7 @@ export default function App() {
         present: fresh,
         future: [],
       }));
+      setActiveSandboxId(null);
       setActiveStudio('garment');
       setPendingProfileKey(undefined);
     } else if (pendingAiPrompt) {
@@ -323,7 +378,50 @@ export default function App() {
     [],
   );
 
+  const effectiveUpdateProject = useCallback(
+    (updater: (prev: ReachCadProject) => ReachCadProject) => {
+      if (activeSandboxId && isSandboxStudio) {
+        const now = new Date().toISOString();
+        setSandboxBranches((prev) =>
+          prev.map((branch) => {
+            if (branch.id !== activeSandboxId) return branch;
+            const nextWorking = {
+              ...updater(branch.workingProject),
+              updatedAt: now,
+            };
+            return {
+              ...branch,
+              updatedAt: now,
+              past: [...branch.past.slice(-29), branch.workingProject],
+              workingProject: nextWorking,
+              future: [],
+            };
+          }),
+        );
+        return;
+      }
+      updateProject(updater);
+    },
+    [activeSandboxId, isSandboxStudio, updateProject],
+  );
+
   function handleUndo() {
+    if (activeSandboxId && isSandboxStudio) {
+      setSandboxBranches((prev) =>
+        prev.map((branch) => {
+          if (branch.id !== activeSandboxId || branch.past.length === 0) return branch;
+          const previous = branch.past[branch.past.length - 1];
+          return {
+            ...branch,
+            updatedAt: new Date().toISOString(),
+            past: branch.past.slice(0, -1),
+            workingProject: previous,
+            future: [branch.workingProject, ...branch.future],
+          };
+        }),
+      );
+      return;
+    }
     setHistory((curr) => {
       if (curr.past.length === 0) return curr;
       const previous = curr.past[curr.past.length - 1];
@@ -336,6 +434,22 @@ export default function App() {
   }
 
   function handleRedo() {
+    if (activeSandboxId && isSandboxStudio) {
+      setSandboxBranches((prev) =>
+        prev.map((branch) => {
+          if (branch.id !== activeSandboxId || branch.future.length === 0) return branch;
+          const next = branch.future[0];
+          return {
+            ...branch,
+            updatedAt: new Date().toISOString(),
+            past: [...branch.past, branch.workingProject],
+            workingProject: next,
+            future: branch.future.slice(1),
+          };
+        }),
+      );
+      return;
+    }
     setHistory((curr) => {
       if (curr.future.length === 0) return curr;
       const next = curr.future[0];
@@ -345,6 +459,47 @@ export default function App() {
         future: curr.future.slice(1),
       };
     });
+  }
+
+  function handleCreateSandboxBranch(name: string, notes: string) {
+    const originStudio = activeStudio === 'pattern' ? 'pattern' : 'garment';
+    const branch = createSandboxBranch(project, {
+      name,
+      originStudio,
+      notes,
+    });
+    setSandboxBranches((prev) => [branch, ...prev]);
+    setActiveSandboxId(branch.id);
+    setSandboxNotice(null);
+  }
+
+  function handleDiscardSandboxBranch(branchId: string) {
+    setSandboxBranches((prev) => prev.filter((b) => b.id !== branchId));
+    if (activeSandboxId === branchId) {
+      setActiveSandboxId(null);
+    }
+    setSandboxMergeModalOpen(false);
+  }
+
+  function handleConfirmSandboxMerge(
+    selection: SandboxMergeSelection,
+    archiveAfterMerge: boolean,
+  ) {
+    if (!activeSandbox) return;
+    const { mergedProject, mergedCount, summaryText } = applySelectiveMerge(
+      project,
+      activeSandbox,
+      selection,
+    );
+    if (mergedCount > 0) {
+      updateProject(() => mergedProject);
+    }
+    if (archiveAfterMerge) {
+      setSandboxBranches((prev) => prev.filter((b) => b.id !== activeSandbox.id));
+      setActiveSandboxId(null);
+    }
+    setSandboxMergeModalOpen(false);
+    setSandboxNotice(summaryText);
   }
 
   function handleNewProject() {
@@ -362,6 +517,7 @@ export default function App() {
       present: fresh,
       future: [],
     }));
+    setActiveSandboxId(null);
     setFileError(null);
     setActiveStudio('garment');
     setNewProjectModalOpen(false);
@@ -377,6 +533,7 @@ export default function App() {
       present: sample,
       future: [],
     }));
+    setActiveSandboxId(null);
     setFileError(null);
     setActiveStudio('pattern');
     setNewProjectModalOpen(false);
@@ -401,6 +558,7 @@ export default function App() {
           present: validated,
           future: [],
         }));
+        setActiveSandboxId(null);
         setFileError(null);
       } catch {
         setFileError(`Unable to parse "${file.name}" as a valid .rcf project.`);
@@ -410,11 +568,21 @@ export default function App() {
     e.target.value = '';
   }
 
+  if (mobileCompanionOpen) {
+    return (
+      <MobileCompanionView
+        project={effectiveProject}
+        onUpdateProject={effectiveUpdateProject}
+        onExitCompanion={() => setMobileCompanionOpen(false)}
+      />
+    );
+  }
+
   // Public Homepage (/) remains accessible without login; studio sign-in opens AuthPortal
   if (!currentUser) {
     if (unauthView === 'landing') {
       return (
-        <LandingPage
+        <SwanovaWebsite
           currentUser={null}
           licenseSummary={null}
           onEnterAuth={(opts) => {
@@ -440,7 +608,7 @@ export default function App() {
 
   if (showPublicOverview) {
     return (
-      <LandingPage
+      <SwanovaWebsite
         currentUser={currentUser}
         licenseSummary={licenseSummary}
         onEnterAuth={() => setShowPublicOverview(false)}
@@ -448,6 +616,9 @@ export default function App() {
       />
     );
   }
+
+  const canUndo = isEditingSandbox && activeSandbox ? activeSandbox.past.length > 0 : past.length > 0;
+  const canRedo = isEditingSandbox && activeSandbox ? activeSandbox.future.length > 0 : future.length > 0;
 
   const hasValidLicense = Boolean(
     licenseSummary && licenseSummary.status === 'active' && !licenseSummary.expired,
@@ -463,10 +634,10 @@ export default function App() {
         <button
           type="button"
           onClick={() => setShowPublicOverview(true)}
-          title="View REACH CAD Public Overview"
-          className="text-base font-bold tracking-tight text-slate-900 dark:text-[#F5F5F7] hover:dark:text-[#C8A96B] transition-colors whitespace-nowrap shrink-0 font-display"
+          title="View SWANOVA Website"
+          className="text-base font-bold tracking-tight text-slate-900 dark:text-[#F5F5F7] hover:text-[#E53945] hover:dark:text-[#C8A96B] transition-colors whitespace-nowrap shrink-0 font-display"
         >
-          REACH CAD
+          SWANOVA
         </button>
 
         {/* Zone 2: Studio & Role Dashboard navigation links */}
@@ -495,8 +666,26 @@ export default function App() {
           })}
         </nav>
 
-        {/* Zone 3: Security & AI Assistant actions */}
+        {/* Zone 3: Desktop, Mobile, Security & AI Assistant actions */}
         <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setDownloadModalOpen(true)}
+            title="Desktop Apps (Windows / macOS / Linux)"
+            className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium border border-slate-200 dark:border-white/15 dark:bg-[#171C28]/70 rounded-md hover:bg-slate-50 dark:hover:border-[#8C9EFF]/60 whitespace-nowrap shrink-0 transition-colors"
+          >
+            <Laptop className="w-3.5 h-3.5 text-slate-600 dark:text-[#A5A9B5]" />
+            <span>Desktop App</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileCompanionOpen(true)}
+            title="Mobile Fitting Companion"
+            className="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium border border-slate-200 dark:border-white/15 dark:bg-[#171C28]/70 rounded-md hover:bg-slate-50 dark:hover:border-[#8C9EFF]/60 whitespace-nowrap shrink-0 transition-colors"
+          >
+            <Smartphone className="w-3.5 h-3.5 text-slate-600 dark:text-[#A5A9B5]" />
+            <span>Mobile</span>
+          </button>
           <button
             onClick={() => setSecurityModalOpen(true)}
             className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-slate-200 dark:border-white/15 dark:bg-[#171C28]/70 rounded-md hover:bg-slate-50 dark:hover:border-[#8C9EFF]/60 whitespace-nowrap shrink-0 transition-colors"
@@ -520,9 +709,9 @@ export default function App() {
         <div className="flex items-center gap-3 min-w-0">
           <input
             type="text"
-            value={project.projectName}
+            value={effectiveProject.projectName}
             onChange={(e) =>
-              updateProject((prev) => ({ ...prev, projectName: e.target.value }))
+              effectiveUpdateProject((prev) => ({ ...prev, projectName: e.target.value }))
             }
             aria-label="Project Name"
             className="text-xs font-semibold text-slate-900 dark:text-[#F5F5F7] bg-transparent border border-transparent hover:border-slate-300 dark:hover:border-white/20 focus:border-blue-500 dark:focus:border-[#8C9EFF] rounded px-2 py-1 min-w-[170px]"
@@ -531,8 +720,8 @@ export default function App() {
             {currentUser.organizationName} ·{' '}
             {licenseSummary
               ? `${licenseSummary.id} (${licenseSummary.activeDeviceCount ?? 0}/${licenseSummary.deviceLimit} devices)`
-              : project.segment}{' '}
-            · Autosaved {lastSavedTime}
+              : effectiveProject.segment}{' '}
+            · {isEditingSandbox ? 'Sandbox Isolated' : `Autosaved ${lastSavedTime}`}
           </span>
           {offlineMode && (
             <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-200 rounded whitespace-nowrap">
@@ -545,16 +734,16 @@ export default function App() {
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             onClick={handleUndo}
-            disabled={past.length === 0}
-            title="Undo"
+            disabled={!canUndo}
+            title={isEditingSandbox ? 'Undo in Sandbox' : 'Undo'}
             className="p-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 disabled:opacity-40 hover:bg-slate-50 dark:hover:bg-slate-800"
           >
             <Undo2 className="w-3.5 h-3.5" />
           </button>
           <button
             onClick={handleRedo}
-            disabled={future.length === 0}
-            title="Redo"
+            disabled={!canRedo}
+            title={isEditingSandbox ? 'Redo in Sandbox' : 'Redo'}
             className="p-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 disabled:opacity-40 hover:bg-slate-50 dark:hover:bg-slate-800"
           >
             <Redo2 className="w-3.5 h-3.5" />
@@ -584,7 +773,7 @@ export default function App() {
             className="hidden"
           />
           <button
-            onClick={() => exportNativeProjectFile(project, 'rcf')}
+            onClick={() => exportNativeProjectFile(effectiveProject, 'rcf')}
             className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
           >
             <Download className="w-3.5 h-3.5" />
@@ -609,6 +798,37 @@ export default function App() {
           </button>
         </div>
       </div>
+
+      {/* Contextual Sandbox Mode Bar for Garment, Pattern & 3D Preview Studios */}
+      {(!requiresLicensedStudio || hasValidLicense) &&
+        (activeStudio === 'garment' || activeStudio === 'pattern' || activeSandbox !== null) && (
+          <SandboxToolbar
+            mainProject={project}
+            branches={sandboxBranches}
+            activeBranch={activeSandbox}
+            activeDiff={activeSandboxDiff}
+            currentStudio={
+              activeStudio === 'garment' || activeStudio === 'pattern' ? activeStudio : 'other'
+            }
+            onSelectBranch={(id) => setActiveSandboxId(id)}
+            onCreateBranch={handleCreateSandboxBranch}
+            onOpenMergeModal={() => setSandboxMergeModalOpen(true)}
+            onDiscardBranch={handleDiscardSandboxBranch}
+          />
+        )}
+
+      {sandboxNotice && (
+        <div className="no-print px-5 py-2 bg-emerald-50 dark:bg-emerald-950/40 border-b border-emerald-200 dark:border-emerald-800/60 text-xs text-emerald-800 dark:text-emerald-200 flex items-center justify-between">
+          <span>{sandboxNotice}</span>
+          <button
+            type="button"
+            onClick={() => setSandboxNotice(null)}
+            className="font-semibold hover:underline"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {fileError && (
         <div className="no-print px-5 py-2 bg-rose-50 dark:bg-rose-950/40 border-b border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300 flex items-center justify-between">
@@ -673,10 +893,10 @@ export default function App() {
               />
             )}
             {activeStudio === 'garment' && (
-              <GarmentStudio project={project} onUpdate={updateProject} />
+              <GarmentStudio project={effectiveProject} onUpdate={effectiveUpdateProject} />
             )}
             {activeStudio === 'pattern' && (
-              <PatternStudio project={project} onUpdate={updateProject} />
+              <PatternStudio project={effectiveProject} onUpdate={effectiveUpdateProject} />
             )}
             {activeStudio === 'textile' && (
               <TextileStudio
@@ -686,7 +906,7 @@ export default function App() {
               />
             )}
             {activeStudio === '3d' && (
-              <Fashion3DStudio project={project} onUpdate={updateProject} />
+              <Fashion3DStudio project={effectiveProject} onUpdate={effectiveUpdateProject} />
             )}
             {activeStudio === 'techpack' && (
               <TechPackStudio project={project} onUpdate={updateProject} />
@@ -713,9 +933,26 @@ export default function App() {
           setAiOpen(false);
           setPendingAiPrompt(undefined);
         }}
-        project={project}
-        onUpdate={updateProject}
+        project={isSandboxStudio ? effectiveProject : project}
+        onUpdate={isSandboxStudio ? effectiveUpdateProject : updateProject}
         initialPrompt={pendingAiPrompt}
+      />
+
+      <SandboxMergeModal
+        open={sandboxMergeModalOpen}
+        branch={activeSandbox}
+        diff={activeSandboxDiff}
+        onClose={() => setSandboxMergeModalOpen(false)}
+        onConfirmMerge={handleConfirmSandboxMerge}
+      />
+
+      <DownloadCenterModal
+        isOpen={downloadModalOpen}
+        onClose={() => setDownloadModalOpen(false)}
+        onOpenLicenseStudio={() => {
+          setDownloadModalOpen(false);
+          setActiveStudio('admin');
+        }}
       />
 
       <AccountSecurityModal

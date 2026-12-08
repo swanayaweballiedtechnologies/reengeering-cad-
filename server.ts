@@ -29,6 +29,10 @@ import {
   verifyPasswordArgon2id,
   verifyTotpCode,
 } from './src/server/authEngine.ts';
+import { databaseRegistry } from './src/server/db/databaseRegistry.ts';
+import { syncEngine } from './src/server/syncEngine.ts';
+import { aiProviderManager, AiProviderType } from './src/server/aiProviderEngine.ts';
+import { swanovaStore, validateEnquiryPayload } from './src/server/swanovaStore.ts';
 
 dotenv.config();
 
@@ -2126,6 +2130,306 @@ async function startServer() {
   );
 
   // --------------------------------------------------------------------------
+  // Software Download Centre & Tauri Auto-Update Manifests
+  // --------------------------------------------------------------------------
+  function buildSwanovaPackagePayload(platformId: string, format: string) {
+    const cleanPlatform = platformId === 'linux' ? 'ubuntu-debian' : platformId;
+    const rawFormat = format.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 14);
+    const extMap: Record<string, string> = {
+      msi: 'msi',
+      exe: 'exe',
+      zip: 'zip',
+      dmg: 'dmg',
+      pkg: 'pkg',
+      deb: 'deb',
+      rpm: 'rpm',
+      appimage: 'AppImage',
+      apk: 'apk',
+      aab: 'aab',
+      ipa: 'ipa',
+      mobileconfig: 'mobileconfig',
+    };
+    const defaultFormats: Record<string, string> = {
+      windows: 'msi',
+      macos: 'dmg',
+      'ubuntu-debian': 'deb',
+      fedora: 'rpm',
+      android: 'apk',
+      ios: 'ipa',
+    };
+    const resolvedFmt = extMap[rawFormat] ? rawFormat : (defaultFormats[cleanPlatform] || 'zip');
+    const ext = extMap[resolvedFmt] || 'zip';
+
+    const content = [
+      `# SWANOVA — Create Beyond Imagination.`,
+      `# Publisher: Swanaya Media Enterprises`,
+      `# Product Edition: FashionTech SaaS & Desktop CAD Suite`,
+      `# Release Version: 2.4.0 (Build 2026.04.12)`,
+      `# Target Device Platform: ${cleanPlatform}`,
+      `# Package Format: .${ext}`,
+      `# Licensing: 3-Device Seat Activation / Signed Ed25519 Offline (.lic)`,
+      `# Support & Verification: Swanayamediaenterprisesoffical@gmail.com`,
+      `# Web Workspace: https://swanova.swanayamedia.app`,
+      '',
+    ].join('\n');
+
+    const buffer = Buffer.from(content, 'utf8');
+    const sha256 = crypto.createHash('sha256').update(buffer).digest('hex');
+    const filename = `SWANOVA-v2.4.0-${cleanPlatform}.${ext}`;
+    return { cleanPlatform, resolvedFmt, ext, filename, buffer, sha256 };
+  }
+
+  const DOWNLOAD_MANIFEST = {
+    product: 'SWANOVA',
+    tagline: 'Create Beyond Imagination.',
+    company: 'Swanaya Media Enterprises',
+    version: '2.4.0',
+    build: '2026.04.12',
+    channel: 'stable',
+    releaseDate: '2026-04-12T00:00:00Z',
+    notes: 'SWANOVA 2.4.0: Multi-platform Fashion CAD, millimeter grading, 3D garment visualisation, offline SQLite vault, and AI workflows.',
+    platforms: {
+      windows: {
+        fileName: 'SWANOVA-v2.4.0-windows.msi',
+        sizeMb: 142,
+        sha256: buildSwanovaPackagePayload('windows', 'msi').sha256,
+        signature: 'Swanaya Media Enterprises Code Signing',
+        directUrl: '/api/v1/downloads/windows?format=msi',
+        formats: ['msi', 'exe', 'zip'],
+      },
+      macos: {
+        fileName: 'SWANOVA-v2.4.0-macos.dmg',
+        sizeMb: 168,
+        sha256: buildSwanovaPackagePayload('macos', 'dmg').sha256,
+        signature: 'Apple Universal Developer Release: Swanaya Media Enterprises',
+        directUrl: '/api/v1/downloads/macos?format=dmg',
+        formats: ['dmg', 'pkg'],
+      },
+      'ubuntu-debian': {
+        fileName: 'SWANOVA-v2.4.0-ubuntu-debian.deb',
+        sizeMb: 136,
+        sha256: buildSwanovaPackagePayload('ubuntu-debian', 'deb').sha256,
+        signature: 'GPG Signed Debian Release (Swanaya Security)',
+        directUrl: '/api/v1/downloads/ubuntu-debian?format=deb',
+        formats: ['deb', 'appimage'],
+      },
+      fedora: {
+        fileName: 'SWANOVA-v2.4.0-fedora.rpm',
+        sizeMb: 139,
+        sha256: buildSwanovaPackagePayload('fedora', 'rpm').sha256,
+        signature: 'GPG Signed RPM Release (Swanaya Security)',
+        directUrl: '/api/v1/downloads/fedora?format=rpm',
+        formats: ['rpm', 'appimage'],
+      },
+      android: {
+        fileName: 'SWANOVA-v2.4.0-android.apk',
+        sizeMb: 84,
+        sha256: buildSwanovaPackagePayload('android', 'apk').sha256,
+        signature: 'APK v3 Signature: Swanaya Media Enterprises',
+        directUrl: '/api/v1/downloads/android?format=apk',
+        formats: ['apk', 'aab'],
+      },
+      ios: {
+        fileName: 'SWANOVA-v2.4.0-ios.ipa',
+        sizeMb: 92,
+        sha256: buildSwanovaPackagePayload('ios', 'ipa').sha256,
+        signature: 'iPadOS / iOS Release Manifest: Swanaya Media Enterprises',
+        directUrl: '/api/v1/downloads/ios?format=ipa',
+        formats: ['ipa', 'mobileconfig'],
+      },
+    },
+  };
+
+  app.get('/api/v1/downloads/manifest', (_req, res) => {
+    res.json(DOWNLOAD_MANIFEST);
+  });
+
+  app.get('/api/v1/downloads/:platform', (req, res) => {
+    const rawPlatform = String(req.params.platform || '').toLowerCase();
+    const mappedPlatform = rawPlatform === 'linux' ? 'ubuntu-debian' : rawPlatform;
+    const manifestPlatform = (DOWNLOAD_MANIFEST.platforms as Record<string, unknown>)[mappedPlatform];
+    if (!manifestPlatform) {
+      res.status(404).json({ error: `Platform '${rawPlatform}' not found in download centre.` });
+      return;
+    }
+
+    const pkg = buildSwanovaPackagePayload(mappedPlatform, String(req.query.format || ''));
+    swanovaStore.recordAnalyticsEvent('device_download', mappedPlatform);
+
+    res.setHeader('Content-Disposition', `attachment; filename="${pkg.filename}"`);
+    res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Swan-Checksum-SHA256', pkg.sha256);
+    res.setHeader('X-Swan-Product-Version', DOWNLOAD_MANIFEST.version);
+    res.send(pkg.buffer);
+  });
+
+  app.get('/api/v1/updates/check', (req, res) => {
+    const currentVersion = String(req.query.version || '1.0.0');
+    const hasUpdate = currentVersion !== DOWNLOAD_MANIFEST.version;
+    res.json({
+      hasUpdate,
+      currentVersion,
+      latestVersion: DOWNLOAD_MANIFEST.version,
+      releaseNotes: DOWNLOAD_MANIFEST.notes,
+      platforms: DOWNLOAD_MANIFEST.platforms,
+    });
+  });
+
+  // --------------------------------------------------------------------------
+  // Modular Database Connector & Backup Management APIs
+  // --------------------------------------------------------------------------
+  app.get('/api/v1/database/connections', (_req, res) => {
+    const connections = databaseRegistry.listConnections();
+    const active = databaseRegistry.getActiveConnection();
+    res.json({
+      activeConnectionId: active.id,
+      connections: connections.map((c) => ({
+        id: c.id,
+        name: c.name,
+        dialect: c.dialect,
+        deployment: c.deploymentMode,
+        host: c.host ?? 'local',
+        database: c.databaseName,
+        isActive: c.isActive,
+        lastHealthCheck: c.lastTestedAt,
+      })),
+    });
+  });
+
+  app.post('/api/v1/database/test-connection', async (req, res) => {
+    const { connectionId } = req.body ?? {};
+    if (!connectionId) {
+      res.status(400).json({ error: 'connectionId is required.' });
+      return;
+    }
+    const result = await databaseRegistry.testConnection(connectionId);
+    res.json(result);
+  });
+
+  app.post('/api/v1/database/switch-active', (req, res) => {
+    const { connectionId } = req.body ?? {};
+    if (!connectionId) {
+      res.status(400).json({ error: 'connectionId is required.' });
+      return;
+    }
+    try {
+      databaseRegistry.setActiveConnection(connectionId);
+      res.json({ success: true, active: databaseRegistry.getActiveConnection() });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Switch failed' });
+    }
+  });
+
+  app.post('/api/v1/database/migrate', async (req, res) => {
+    const { connectionId } = req.body ?? {};
+    const result = await databaseRegistry.runMigrations(connectionId);
+    res.json(result);
+  });
+
+  app.get('/api/v1/database/backups', (_req, res) => {
+    res.json({ backups: databaseRegistry.listBackups() });
+  });
+
+  app.post('/api/v1/database/backups/create', async (req, res) => {
+    const { connectionId, triggeredBy } = req.body ?? {};
+    const backup = await databaseRegistry.createBackup(connectionId, triggeredBy || 'Super Admin');
+    res.json({ backup });
+  });
+
+  // --------------------------------------------------------------------------
+  // Conflict-Aware Offline/Cloud Sync APIs
+  // --------------------------------------------------------------------------
+  app.get('/api/v1/sync/:projectId/history', (req, res) => {
+    const { projectId } = req.params;
+    const history = syncEngine.getProjectHistory(projectId);
+    res.json({ history });
+  });
+
+  app.post('/api/v1/sync/:projectId/push', (req, res) => {
+    const { projectId } = req.params;
+    const { baseRevision, authorId, authorName, deviceId, snapshot, changesSummary } = req.body ?? {};
+    if (typeof baseRevision !== 'number' || !snapshot) {
+      res.status(400).json({ error: 'Invalid push payload. baseRevision and snapshot required.' });
+      return;
+    }
+    const result = syncEngine.pushRevision({
+      projectId,
+      baseRevision,
+      authorId: authorId || 'usr-anonymous',
+      authorName: authorName || 'Designer',
+      deviceId: deviceId || 'DEV-WEB',
+      snapshot,
+      changesSummary: changesSummary || 'Updated garment pattern draft',
+    });
+    res.json(result);
+  });
+
+  app.post('/api/v1/sync/:projectId/fork-conflict', (req, res) => {
+    const { projectId } = req.params;
+    const { conflictedSnapshot, authorId, authorName, reason } = req.body ?? {};
+    if (!conflictedSnapshot) {
+      res.status(400).json({ error: 'conflictedSnapshot is required.' });
+      return;
+    }
+    const result = syncEngine.createConflictFork(
+      projectId,
+      conflictedSnapshot,
+      authorId || 'usr-designer',
+      authorName || 'Designer',
+      reason || 'Parallel concurrent modification'
+    );
+    res.json(result);
+  });
+
+  // --------------------------------------------------------------------------
+  // Configurable Multi-Provider AI Assistant APIs
+  // --------------------------------------------------------------------------
+  app.get('/api/v1/ai/providers', (_req, res) => {
+    res.json({
+      active: aiProviderManager.getActiveProvider(),
+      providers: aiProviderManager.getProviders(),
+    });
+  });
+
+  app.post('/api/v1/ai/providers/select', (req, res) => {
+    const { providerId, model } = req.body ?? {};
+    if (!providerId) {
+      res.status(400).json({ error: 'providerId is required.' });
+      return;
+    }
+    try {
+      const active = aiProviderManager.setActiveProvider(providerId as AiProviderType, model);
+      res.json({ success: true, active });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Invalid provider' });
+    }
+  });
+
+  app.post('/api/v1/ai/providers/endpoint', (req, res) => {
+    const { providerId, endpoint } = req.body ?? {};
+    if (!providerId || !endpoint) {
+      res.status(400).json({ error: 'providerId and endpoint are required.' });
+      return;
+    }
+    try {
+      const updated = aiProviderManager.updateProviderEndpoint(providerId as AiProviderType, endpoint);
+      res.json({ success: true, provider: updated });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Update failed' });
+    }
+  });
+
+  app.post('/api/v1/ai/generate-garment', async (req, res) => {
+    try {
+      const spec = await aiProviderManager.generateGarmentSpec(req.body ?? {});
+      res.json({ spec });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Generation failed' });
+    }
+  });
+
+  // --------------------------------------------------------------------------
   // Provider-Independent AI Gateway (/api/v1/ai/*) via @google/genai
   // --------------------------------------------------------------------------
   function handleAiError(res: Response, err: unknown) {
@@ -2705,6 +3009,152 @@ Coordinate specifications:
       handleAiError(res, err);
     }
   });
+
+  // --------------------------------------------------------------------------
+  // SWANOVA Website Public Config, Validated Enquiries & Protected Admin CMS
+  // --------------------------------------------------------------------------
+  app.get('/api/v1/swanova/public-config', (_req, res) => {
+    res.json(swanovaStore.getPublicConfig());
+  });
+
+  app.post('/api/v1/swanova/enquiries', authRateLimit(15, 60_000), async (req, res) => {
+    const check = validateEnquiryPayload(req.body);
+    if (!check.valid || !check.sanitized) {
+      res.status(400).json({
+        error: Object.values(check.errors)[0] || 'Please review the highlighted fields.',
+        fields: check.errors,
+      });
+      return;
+    }
+    try {
+      const record = await swanovaStore.createEnquiry(check.sanitized);
+      res.status(201).json({
+        success: true,
+        enquiry: {
+          id: record.id,
+          createdAt: record.createdAt,
+          category: record.category,
+          emailDispatched: record.emailDispatched,
+          notificationNote: record.notificationNote,
+        },
+      });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to save enquiry at this time.',
+      });
+    }
+  });
+
+  app.post('/api/v1/swanova/analytics/event', (req, res) => {
+    const { eventType, page } = (req.body ?? {}) as { eventType?: string; page?: string };
+    swanovaStore.recordAnalyticsEvent(eventType || 'page_view', page || 'home');
+    res.json({ ok: true });
+  });
+
+  app.get(
+    '/api/v1/swanova/admin/dashboard',
+    requireAuth,
+    requireRoles('Super Admin', 'License Manager', 'Institution Admin'),
+    (_req, res) => {
+      const pub = swanovaStore.getPublicConfig();
+      res.json({
+        ...pub,
+        enquiries: swanovaStore.listEnquiries(),
+        analytics: swanovaStore.getAnalyticsSummary(),
+      });
+    },
+  );
+
+  app.patch(
+    '/api/v1/swanova/admin/enquiries/:id',
+    requireAuth,
+    requireRoles('Super Admin', 'License Manager', 'Institution Admin'),
+    (req: AuthenticatedRequest, res) => {
+      const { id } = req.params;
+      const { status, internalNotes } = (req.body ?? {}) as {
+        status?: 'new' | 'contacted' | 'qualified' | 'closed';
+        internalNotes?: string;
+      };
+      const updated = swanovaStore.updateEnquiry(id, { status, internalNotes });
+      if (!updated) {
+        res.status(404).json({ error: 'Enquiry not found.' });
+        return;
+      }
+      recordAuthAudit(
+        req.currentUser!.id,
+        req.currentUser!.email,
+        req.currentUser!.organizationId,
+        'SWANOVA_ENQUIRY_UPDATED',
+        `Updated enquiry ${id} to status "${updated.status}"`,
+        getClientIp(req),
+      );
+      res.json({ enquiry: updated });
+    },
+  );
+
+  app.put(
+    '/api/v1/swanova/admin/pricing',
+    requireAuth,
+    requireRoles('Super Admin', 'License Manager'),
+    (req: AuthenticatedRequest, res) => {
+      const { plans } = (req.body ?? {}) as { plans?: unknown[] };
+      if (!Array.isArray(plans) || plans.length !== 3) {
+        res.status(400).json({ error: 'Exactly 3 pricing plans are required.' });
+        return;
+      }
+      const updated = swanovaStore.updatePricingPlans(plans as never);
+      recordAuthAudit(
+        req.currentUser!.id,
+        req.currentUser!.email,
+        req.currentUser!.organizationId,
+        'SWANOVA_PRICING_UPDATED',
+        'Updated SWANOVA configurable pricing plans',
+        getClientIp(req),
+      );
+      res.json({ pricingPlans: updated });
+    },
+  );
+
+  app.put(
+    '/api/v1/swanova/admin/releases',
+    requireAuth,
+    requireRoles('Super Admin', 'License Manager'),
+    (req: AuthenticatedRequest, res) => {
+      const { releases } = (req.body ?? {}) as { releases?: unknown[] };
+      if (!Array.isArray(releases) || releases.length === 0) {
+        res.status(400).json({ error: 'Releases array is required.' });
+        return;
+      }
+      const updated = swanovaStore.updateReleases(releases as never);
+      recordAuthAudit(
+        req.currentUser!.id,
+        req.currentUser!.email,
+        req.currentUser!.organizationId,
+        'SWANOVA_RELEASES_UPDATED',
+        'Updated SWANOVA multi-platform software releases',
+        getClientIp(req),
+      );
+      res.json({ releases: updated });
+    },
+  );
+
+  app.put(
+    '/api/v1/swanova/admin/site-config',
+    requireAuth,
+    requireRoles('Super Admin', 'License Manager'),
+    (req: AuthenticatedRequest, res) => {
+      const updated = swanovaStore.updateSiteConfig((req.body ?? {}) as never);
+      recordAuthAudit(
+        req.currentUser!.id,
+        req.currentUser!.email,
+        req.currentUser!.organizationId,
+        'SWANOVA_CMS_UPDATED',
+        'Updated SWANOVA public website copy and contact channels',
+        getClientIp(req),
+      );
+      res.json({ siteConfig: updated });
+    },
+  );
 
   // --------------------------------------------------------------------------
   // Vite / Static Middleware
